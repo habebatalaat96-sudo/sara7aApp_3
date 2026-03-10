@@ -32,11 +32,21 @@ const userSchema =new mongoose.Schema({
     },
     phone : {
         type :String ,
-        required : true
+        // required : true
 
     },
-    phone :String ,
     DOB : Date ,
+    profilePicture :{
+
+     secure_url : {type : String} ,
+     public_id : {type : String}
+    },
+    coverPicture : [ {
+
+     secure_url : {type : String} ,
+     public_id : {type : String}
+    }],
+
     gender :{
         type : String ,
         enum : Object.values(GenderEnums) ,

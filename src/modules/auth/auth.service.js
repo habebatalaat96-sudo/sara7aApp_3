@@ -1,13 +1,14 @@
-import { ProviderEnums, UnauthorizedException } from "../../common/index.js";
+import { generate_token, ProviderEnums, SuccessResponse, UnauthorizedException } from "../../common/index.js";
 import { ConflictException, NotFoundException } from "../../common/utils/response/index.js";
 import { userModel } from "../../database/index.js";
 import { findOne, findById ,create } from "../../database/database.service.js";
 import { hash, compare } from "bcrypt"
 import jwt from 'jsonwebtoken'
-import { generateHash, compareHash } from "../../common/index.js";
+import { generateHash, compareHash  } from "../../common/index.js";
 import fs from "fs"
 import { env } from "../../../config/index.js";
 import {OAuth2Client} from 'google-auth-library';
+import cloudinary from "../../common/utils/cloudinary.js";
 
 
 
@@ -15,9 +16,12 @@ const publickey = fs.readFileSync("./public.key")
 const privatekey = fs.readFileSync("./private.key")
 
 
-export const signup = async (data) => {
+export const signup = async (req ,res,next) => {
 
-    let { userName, email, password } = data
+    console.log(req.file);
+    
+
+    let { userName, email, password } = req.body
 
     let existUser = await findOne({ model: userModel, filter: { email } })
     if (existUser) {
@@ -29,16 +33,36 @@ export const signup = async (data) => {
     // let hashedPassword = await argon2.hash(password)
 
 
+
+    let arr = []
+for (const file of req.file) {
+     arr.push(file.path)
+}
+
+// const {secure_url , public_id} = await cloudinary.uploader.upload(req.file.path ,
+// {    folder : "sara7aApp/user" ,
+//     // public_id: "habeba" 
+//     use_filename : true ,
+//     unique_filename : false , // nfs el filename
+//     resource_type :"image"
+// })
     let hashedPassword = await generateHash(password)
 
 
-    let addUser = await userModel.insertOne({ userName, email, password: hashedPassword })
-    return addUser
-}
+    let addUser = await userModel.insertOne({
+         userName, email, password:hashedPassword , 
+         profilePicture : req.file.attachment.path ,
+        //  coverPicture : req.files.attachments
+        })
+SuccessResponse({res , status : 201 , message : "success", data :addUser})}
 
 
 
-export const login = async (data, host) => {
+
+
+
+
+export const login = async (data) => {
 
     let { email, password } = data
     //     let existUser = await userModel.findOne({email , password ,provider:ProviderEnums.System }).select("-password -_id")
@@ -46,22 +70,8 @@ export const login = async (data, host) => {
     let existUser = await findOne({ model: userModel, filter: { email, provider: ProviderEnums.System } })
     if (existUser) {
 
-        let signature = undefined
-        let audience = undefined
-        switch (existUser.role) {
-            case "0":
-                signature = env.adminSignature
-                audience = "Admin"
-                break
-
-            default:
-                signature = env.userSignature
-                audience = "User"
-                break
-        }
-
-        console.log(signature);
-
+       let token = generate_token(existUser)
+        
 
         // const isMatched = await compare(password , existUser.password)
         // const isMatched = await argon2.verify(existUser.password , password)
@@ -70,12 +80,7 @@ export const login = async (data, host) => {
         const isMatched = await compareHash(password, existUser.password)
         if (isMatched) {
             // let token = jwt.sign({id : existUser._id } , privatekey , {algorithm : 'RS256'})
-            let token = jwt.sign({ id: existUser._id }, signature, {
-                expiresIn: '1d',
-                // notBefore:"30s", // after 30 s hysht3l ,
-                issuer: host,  // ana 5arg mneen ,
-                audience
-            })
+          
 
             return { existUser, token }
         }
@@ -145,4 +150,57 @@ export const refreshToken = async (token) => {
 
     return { freshSignature }
 
+}
+
+
+export const shareProfile = async (req ,res,next) => {
+
+
+    const {id} = req.params
+
+    const user = await findById({ model: userModel, id, select :"-password" })
+
+    if(!user){
+
+        throw new Error("user not exist")
+    }
+    SuccessResponse({res , data: user})
+}
+
+export const updateProfile = async (req ,res,next) => {
+
+
+    const {firstName ,lastName, gender} = req.body
+    console.log(req.body);
+    
+
+    const user = await userModel.findByIdAndUpdate( req.userId , {firstName ,lastName, gender} , { new: true })
+
+    if(!user){
+
+        throw new Error("user not exist")
+    }
+    SuccessResponse({res , data: user})
+}
+
+export const updatePassword = async (req ,res,next) => {
+
+
+    const {newPassword ,oldPassword} = req.body
+    console.log(req.body);
+
+    const user = await userModel.findById(req.userId)
+    if(!user){
+        throw new Error("user not found")
+    }
+    if(!compareHash(oldPassword , user.password)){
+        throw new Error ("inValid old password")
+    }
+    
+    const hash= await generateHash(newPassword)
+ 
+    user.password = hash
+
+    await user.save()
+    SuccessResponse({res })
 }
